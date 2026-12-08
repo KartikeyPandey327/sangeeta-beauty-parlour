@@ -6,14 +6,20 @@ import { ParlourDatabase } from './types';
 const DATA_DIR = path.join(process.cwd(), 'data');
 const DB_PATH = path.join(DATA_DIR, 'db.json');
 
-function getSupabaseClient(): SupabaseClient | null {
+function getSupabaseClients(): SupabaseClient[] {
   const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) return null;
-  return createClient(url, key, {
-    auth: { persistSession: false },
-  });
+  if (!url) return [];
+  const keys = [
+    process.env.SUPABASE_SERVICE_ROLE_KEY,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    'sb_publishable_n0UC42fZIsICFrkzNdTIgA_0aL-jCZ_',
+  ].filter((k, idx, arr): k is string => Boolean(k) && arr.indexOf(k) === idx);
+
+  return keys.map((key) =>
+    createClient(url, key, {
+      auth: { persistSession: false },
+    })
+  );
 }
 
 function getTodayISO(): string {
@@ -279,8 +285,8 @@ function readLocalFallback(): ParlourDatabase {
 }
 
 export async function readDatabase(): Promise<ParlourDatabase> {
-  const supabase = getSupabaseClient();
-  if (supabase) {
+  const clients = getSupabaseClients();
+  for (const supabase of clients) {
     try {
       const { data, error } = await supabase
         .from('parlour_store')
@@ -303,7 +309,7 @@ export async function readDatabase(): Promise<ParlourDatabase> {
         return initial;
       }
     } catch {
-      // Fall back to local file if Supabase is unreachable
+      // Try next key or fall back
     }
   }
 
@@ -311,16 +317,17 @@ export async function readDatabase(): Promise<ParlourDatabase> {
 }
 
 export async function writeDatabase(db: ParlourDatabase): Promise<void> {
-  const supabase = getSupabaseClient();
-  if (supabase) {
+  const clients = getSupabaseClients();
+  for (const supabase of clients) {
     try {
-      await supabase.from('parlour_store').upsert({
+      const { error } = await supabase.from('parlour_store').upsert({
         id: 'main',
         data: db,
         updated_at: new Date().toISOString(),
       });
+      if (!error) break;
     } catch {
-      // Ignore if offline
+      // Try next key
     }
   }
 

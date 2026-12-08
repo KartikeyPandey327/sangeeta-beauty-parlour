@@ -192,6 +192,16 @@ export default function OwnerDashboard() {
     id: string,
     updates: { assignedTime?: string; status?: AppointmentStatus }
   ) => {
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            appointments: prev.appointments.map((a) =>
+              a.id === id ? { ...a, ...updates } : a
+            ),
+          }
+        : prev
+    );
     await fetch("/api/appointments", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
