@@ -23,6 +23,8 @@ import {
   Send,
   Scissors,
   Heart,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import TutorialModal from "./TutorialModal";
 import SnakeGame from "./SnakeGame";
@@ -57,10 +59,12 @@ export default function CustomerPortal() {
   const [authTab, setAuthTab] = useState<"login" | "register">("login");
   const [authIdentifier, setAuthIdentifier] = useState("");
   const [authPassword, setAuthPassword] = useState("");
+  const [showAuthPassword, setShowAuthPassword] = useState(false);
   const [regName, setRegName] = useState("");
   const [regPhone, setRegPhone] = useState("");
   const [regEmail, setRegEmail] = useState("");
   const [regPassword, setRegPassword] = useState("");
+  const [showRegPassword, setShowRegPassword] = useState(false);
   const [regNotes, setRegNotes] = useState("");
   const [authError, setAuthError] = useState("");
 
@@ -1327,19 +1331,38 @@ export default function CustomerPortal() {
                 <input
                   type="text"
                   required
+                  autoComplete="username"
                   placeholder="Phone number or email"
                   value={authIdentifier}
                   onChange={(e) => setAuthIdentifier(e.target.value)}
                   className="w-full rounded-xl border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#141112] px-3.5 py-2.5 text-sm"
                 />
-                <input
-                  type="password"
-                  required
-                  placeholder="Password"
-                  value={authPassword}
-                  onChange={(e) => setAuthPassword(e.target.value)}
-                  className="w-full rounded-xl border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#141112] px-3.5 py-2.5 text-sm"
-                />
+                <div className="relative">
+                  <input
+                    type={showAuthPassword ? "text" : "password"}
+                    required
+                    autoComplete="current-password"
+                    placeholder="Password"
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    className="w-full rounded-xl border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#141112] px-3.5 py-2.5 pr-11 text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowAuthPassword((s) => !s)}
+                    aria-label={showAuthPassword ? "Hide password" : "Show password"}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7A6E6F] hover:text-[#231F20] dark:hover:text-white"
+                  >
+                    {showAuthPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+                <p className="text-[11px] text-[#7A6E6F] dark:text-[#A89B9C]">
+                  You will stay signed in on this device automatically.
+                </p>
                 <button
                   type="submit"
                   className="w-full rounded-full bg-[#231F20] dark:bg-[#C99A7E] py-2.5 text-sm font-semibold text-white dark:text-[#141112]"
@@ -1352,6 +1375,7 @@ export default function CustomerPortal() {
                 <input
                   type="text"
                   required
+                  autoComplete="name"
                   placeholder="Full Name"
                   value={regName}
                   onChange={(e) => setRegName(e.target.value)}
@@ -1360,6 +1384,7 @@ export default function CustomerPortal() {
                 <input
                   type="tel"
                   required
+                  autoComplete="tel"
                   placeholder="Phone Number"
                   value={regPhone}
                   onChange={(e) => setRegPhone(e.target.value)}
@@ -1367,19 +1392,35 @@ export default function CustomerPortal() {
                 />
                 <input
                   type="email"
+                  autoComplete="email"
                   placeholder="Email (optional)"
                   value={regEmail}
                   onChange={(e) => setRegEmail(e.target.value)}
                   className="w-full rounded-xl border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#141112] px-3.5 py-2.5 text-sm"
                 />
-                <input
-                  type="password"
-                  required
-                  placeholder="Create Password"
-                  value={regPassword}
-                  onChange={(e) => setRegPassword(e.target.value)}
-                  className="w-full rounded-xl border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#141112] px-3.5 py-2.5 text-sm"
-                />
+                <div className="relative">
+                  <input
+                    type={showRegPassword ? "text" : "password"}
+                    required
+                    autoComplete="new-password"
+                    placeholder="Create Password"
+                    value={regPassword}
+                    onChange={(e) => setRegPassword(e.target.value)}
+                    className="w-full rounded-xl border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#141112] px-3.5 py-2.5 pr-11 text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowRegPassword((s) => !s)}
+                    aria-label={showRegPassword ? "Hide password" : "Show password"}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7A6E6F] hover:text-[#231F20] dark:hover:text-white"
+                  >
+                    {showRegPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
                 <input
                   type="text"
                   placeholder="Skin / Hair notes (optional)"
@@ -1387,6 +1428,9 @@ export default function CustomerPortal() {
                   onChange={(e) => setRegNotes(e.target.value)}
                   className="w-full rounded-xl border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#141112] px-3.5 py-2.5 text-sm"
                 />
+                <p className="text-[11px] text-[#7A6E6F] dark:text-[#A89B9C]">
+                  You will stay signed in on this device automatically.
+                </p>
                 <button
                   type="submit"
                   className="w-full rounded-full bg-[#231F20] dark:bg-[#C99A7E] py-2.5 text-sm font-semibold text-white dark:text-[#141112]"

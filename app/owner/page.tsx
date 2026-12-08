@@ -18,6 +18,9 @@ import {
   ArrowLeft,
   UserPlus,
   Star,
+  Eye,
+  EyeOff,
+  LogOut,
 } from "lucide-react";
 import {
   Appointment,
@@ -66,6 +69,7 @@ export default function OwnerDashboard() {
   const [data, setData] = useState<AppState | null>(null);
   const [authenticated, setAuthenticated] = useState(false);
   const [pin, setPin] = useState("");
+  const [showPin, setShowPin] = useState(false);
   const [pinError, setPinError] = useState("");
   const [darkMode, setDarkMode] = useState(false);
 
@@ -121,7 +125,7 @@ export default function OwnerDashboard() {
       setDarkMode(true);
       document.documentElement.classList.add("dark");
     }
-    if (sessionStorage.getItem("sangeeta_owner_auth") === "1") {
+    if (localStorage.getItem("sangeeta_owner_auth") === "1") {
       setAuthenticated(true);
     }
   }, []);
@@ -150,7 +154,7 @@ export default function OwnerDashboard() {
     });
     if (res.ok) {
       setAuthenticated(true);
-      sessionStorage.setItem("sangeeta_owner_auth", "1");
+      localStorage.setItem("sangeeta_owner_auth", "1");
     } else {
       setPinError("Incorrect Owner Password. Please try again.");
     }
@@ -299,14 +303,25 @@ export default function OwnerDashboard() {
           </div>
 
           <form onSubmit={handlePinLogin} className="space-y-3">
-            <input
-              type="password"
-              required
-              value={pin}
-              onChange={(e) => setPin(e.target.value)}
-              placeholder="Enter Owner Password"
-              className="w-full rounded-xl border border-[#E8D5C4] dark:border-[#3A3032] bg-[#FAF7F2] dark:bg-[#141112] px-4 py-2.5 text-sm"
-            />
+            <div className="relative">
+              <input
+                type={showPin ? "text" : "password"}
+                required
+                autoComplete="current-password"
+                value={pin}
+                onChange={(e) => setPin(e.target.value)}
+                placeholder="Enter Owner Password"
+                className="w-full rounded-xl border border-[#E8D5C4] dark:border-[#3A3032] bg-[#FAF7F2] dark:bg-[#141112] px-4 py-2.5 pr-11 text-sm"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPin((s) => !s)}
+                aria-label={showPin ? "Hide password" : "Show password"}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7A6E6F] hover:text-[#231F20] dark:hover:text-white"
+              >
+                {showPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
             {pinError && (
               <p className="text-xs text-rose-600 dark:text-rose-400">{pinError}</p>
             )}
@@ -392,6 +407,18 @@ export default function OwnerDashboard() {
               className="flex h-9 w-9 items-center justify-center rounded-full border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#1D1819]"
             >
               {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+
+            <button
+              onClick={() => {
+                setAuthenticated(false);
+                localStorage.removeItem("sangeeta_owner_auth");
+              }}
+              title="Lock Owner Dashboard"
+              aria-label="Log Out"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#1D1819] hover:bg-rose-500/10"
+            >
+              <LogOut className="h-4 w-4" />
             </button>
           </div>
         </div>
