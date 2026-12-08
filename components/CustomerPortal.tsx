@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import {
   Sparkles,
@@ -92,13 +92,20 @@ export default function CustomerPortal() {
   const [reviewService, setReviewService] = useState("Gold Radiance Facial");
   const [reviewComment, setReviewComment] = useState("");
   const [reviewMsg, setReviewMsg] = useState("");
+  const [historyTab, setHistoryTab] = useState<"active" | "past">("active");
+  const lastMutationAtRef = useRef<number>(0);
 
-  const fetchState = useCallback(async () => {
+  const fetchState = useCallback(async (force = false) => {
+    if (!force && Date.now() - lastMutationAtRef.current < 3500) {
+      return;
+    }
     try {
       const res = await fetch("/api/state", { cache: "no-store" });
       if (res.ok) {
         const json = (await res.json()) as AppState;
-        setData(json);
+        if (force || Date.now() - lastMutationAtRef.current >= 3500) {
+          setData(json);
+        }
       }
     } catch {
       // Ignore transient polling errors
@@ -107,8 +114,8 @@ export default function CustomerPortal() {
 
   // Initial load + 2.5s real-time sync polling
   useEffect(() => {
-    fetchState();
-    const interval = setInterval(fetchState, 2500);
+    fetchState(true);
+    const interval = setInterval(() => fetchState(false), 2500);
     return () => clearInterval(interval);
   }, [fetchState]);
 
@@ -233,6 +240,7 @@ export default function CustomerPortal() {
     }
 
     setSubmittingBooking(true);
+    lastMutationAtRef.current = Date.now();
     try {
       const res = await fetch("/api/appointments", {
         method: "POST",
@@ -242,18 +250,26 @@ export default function CustomerPortal() {
           customerName: currentUser.name,
           customerPhone: currentUser.phone,
           serviceIds: selectedServiceIds,
-          requestedDate: bookingDate,
+          requestedDate: bookingDate || today,
           notes: bookingNotes,
         }),
       });
       if (res.ok) {
+        const json = await res.json();
+        if (json.appointment) {
+          setData((prev) =>
+            prev
+              ? { ...prev, appointments: [json.appointment, ...prev.appointments] }
+              : prev
+          );
+        }
         setSelectedServiceIds([]);
         setBookingNotes("");
+        setHistoryTab("active");
         setBookingFeedback({
           type: "success",
-          text: "Appointment request sent to Sangeeta Beauty Parlour! Check 'My History' below for your assigned time slot.",
+          text: "Appointment request sent to Sangeeta Beauty Parlour! Check 'Active Appointments' below for your assigned time slot.",
         });
-        await fetchState();
       } else {
         const err = await res.json();
         setBookingFeedback({
@@ -267,12 +283,22 @@ export default function CustomerPortal() {
   };
 
   const handleCancelAppointment = async (id: string) => {
+    lastMutationAtRef.current = Date.now();
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            appointments: prev.appointments.map((a) =>
+              a.id === id ? { ...a, status: "Cancelled" } : a
+            ),
+          }
+        : prev
+    );
     await fetch("/api/appointments", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, status: "Cancelled" }),
     });
-    await fetchState();
   };
 
   const handleSaveProfileNotes = async () => {
@@ -303,6 +329,7 @@ export default function CustomerPortal() {
     }
     if (!reviewComment.trim()) return;
 
+    lastMutationAtRef.current = Date.now();
     const res = await fetch("/api/reviews", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -315,11 +342,16 @@ export default function CustomerPortal() {
       }),
     });
     if (res.ok) {
+      const json = await res.json();
+      if (json.review) {
+        setData((prev) =>
+          prev ? { ...prev, reviews: [json.review, ...prev.reviews] } : prev
+        );
+      }
       setReviewComment("");
       setReviewRating(5);
       setReviewMsg("Thank you! Your review is now live for everyone to see.");
       setTimeout(() => setReviewMsg(""), 3500);
-      await fetchState();
     }
   };
 
@@ -886,70 +918,118 @@ export default function CustomerPortal() {
           </div>
         ) : (
           <div className="grid gap-8 lg:grid-cols-12">
-            {/* Appointments List */}
-            <div className="lg:col-span-8 space-y-4">
-              {userAppointments.length === 0 ? (
-                <div className="rounded-2xl border border-[#E8D5C4] dark:border-[#3A3032] p-6 text-sm text-[#7A6E6F]">
-                  No visits recorded yet. Book your first appointment above!
-                </div>
-              ) : (
-                userAppointments.map((apt) => (
-                  <div
-                    key={apt.id}
-                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#1D1819] p-5"
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                            apt.status === "Confirmed"
-                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                              : apt.status === "Pending"
-                              ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                              : apt.status === "Completed"
-                              ? "bg-sky-500/15 text-sky-700 dark:text-sky-300"
-                              : apt.status === "Rescheduled"
-                              ? "bg-purple-500/15 text-purple-700 dark:text-purple-300"
-                              : "bg-rose-500/15 text-rose-700 dark:text-rose-300"
-                          }`}
-                        >
-                          {apt.status}
-                        </span>
-                        <span className="text-xs font-medium text-[#7A6E6F] dark:text-[#A89B9C]">
-                          Date: {apt.requestedDate}
-                        </span>
-                        <span className="text-xs font-semibold text-[#9B6348] dark:text-[#DFAC92]">
-                          •{" "}
-                          {apt.assignedTime
-                            ? `Assigned Time: ${apt.assignedTime}`
-                            : "Waiting for Owner to Assign Time"}
-                        </span>
+            {/* Appointments & Separated Visit History */}
+            <div className="lg:col-span-8 space-y-5">
+              {(() => {
+                const activeList = userAppointments.filter(
+                  (a) =>
+                    a.status === "Pending" ||
+                    a.status === "Confirmed" ||
+                    a.status === "Rescheduled"
+                );
+                const pastList = userAppointments.filter(
+                  (a) => a.status === "Completed" || a.status === "Cancelled"
+                );
+                const visibleList = historyTab === "active" ? activeList : pastList;
+
+                return (
+                  <>
+                    <div className="inline-flex rounded-full border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#1D1819] p-1">
+                      <button
+                        onClick={() => setHistoryTab("active")}
+                        className={`rounded-full px-5 py-2 text-xs font-semibold transition ${
+                          historyTab === "active"
+                            ? "bg-[#231F20] dark:bg-[#C99A7E] text-white dark:text-[#141112]"
+                            : "text-[#6B5E5E] dark:text-[#CFC4C0]"
+                        }`}
+                      >
+                        Active &amp; Upcoming ({activeList.length})
+                      </button>
+                      <button
+                        onClick={() => setHistoryTab("past")}
+                        className={`rounded-full px-5 py-2 text-xs font-semibold transition ${
+                          historyTab === "past"
+                            ? "bg-[#231F20] dark:bg-[#C99A7E] text-white dark:text-[#141112]"
+                            : "text-[#6B5E5E] dark:text-[#CFC4C0]"
+                        }`}
+                      >
+                        Past Visit History ({pastList.length})
+                      </button>
+                    </div>
+
+                    {visibleList.length === 0 ? (
+                      <div className="rounded-2xl border border-dashed border-[#D9C8BC] dark:border-[#3A3032] p-8 text-center text-sm text-[#7A6E6F]">
+                        {historyTab === "active"
+                          ? "No active or upcoming appointments. Book a service above!"
+                          : "No completed or cancelled visits yet."}
                       </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {visibleList.map((apt) => (
+                          <div
+                            key={apt.id}
+                            className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-[#E8D5C4] dark:border-[#2E2627] bg-white dark:bg-[#1D1819] p-5 shadow-sm"
+                          >
+                            <div className="space-y-1.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span
+                                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                    apt.status === "Confirmed"
+                                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                      : apt.status === "Pending"
+                                      ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                      : apt.status === "Completed"
+                                      ? "bg-sky-500/15 text-sky-700 dark:text-sky-300"
+                                      : apt.status === "Rescheduled"
+                                      ? "bg-purple-500/15 text-purple-700 dark:text-purple-300"
+                                      : "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                                  }`}
+                                >
+                                  {apt.status}
+                                </span>
+                                <span className="text-xs font-medium text-[#7A6E6F] dark:text-[#A89B9C]">
+                                  Date: {apt.requestedDate}
+                                </span>
+                                <span className="text-xs font-semibold text-[#9B6348] dark:text-[#DFAC92]">
+                                  •{" "}
+                                  {apt.assignedTime
+                                    ? `Time: ${apt.assignedTime}`
+                                    : apt.status === "Cancelled"
+                                    ? "Cancelled"
+                                    : "Waiting for Owner to Assign Time"}
+                                </span>
+                              </div>
 
-                      <h4 className="font-semibold text-base">
-                        {apt.serviceNames.join(" + ")}
-                      </h4>
-                      {apt.notes && (
-                        <p className="text-xs text-[#6B5E5E] dark:text-[#B8ACAC]">
-                          Note: {apt.notes}
-                        </p>
-                      )}
-                    </div>
+                              <h4 className="font-semibold text-base">
+                                {apt.serviceNames.join(" + ")}
+                              </h4>
+                              {apt.notes && (
+                                <p className="text-xs text-[#6B5E5E] dark:text-[#B8ACAC]">
+                                  Note: {apt.notes}
+                                </p>
+                              )}
+                            </div>
 
-                    <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2">
-                      <span className="text-base font-bold">₹{apt.totalPrice}</span>
-                      {(apt.status === "Pending" || apt.status === "Confirmed") && (
-                        <button
-                          onClick={() => handleCancelAppointment(apt.id)}
-                          className="rounded-full border border-rose-300 dark:border-rose-800 px-3 py-1 text-[11px] font-semibold text-rose-600 dark:text-rose-300 hover:bg-rose-500/10 transition"
-                        >
-                          Cancel Request
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))
-              )}
+                            <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2">
+                              <span className="text-base font-bold">₹{apt.totalPrice}</span>
+                              {(apt.status === "Pending" ||
+                                apt.status === "Confirmed" ||
+                                apt.status === "Rescheduled") && (
+                                <button
+                                  onClick={() => handleCancelAppointment(apt.id)}
+                                  className="rounded-full border border-rose-300 dark:border-rose-800 px-3.5 py-1 text-[11px] font-semibold text-rose-600 dark:text-rose-300 hover:bg-rose-500/10 active:scale-95 transition"
+                                >
+                                  Cancel Request
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
             </div>
 
             {/* Customer Profile & Skin Notes */}

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import {
   Sparkles,
@@ -21,6 +21,8 @@ import {
   Eye,
   EyeOff,
   LogOut,
+  History,
+  XCircle,
 } from "lucide-react";
 import {
   Appointment,
@@ -65,6 +67,18 @@ const TIME_SLOTS = [
   "08:00 PM",
 ];
 
+function parseTimeSlotMinutes(slot: string | null): number {
+  if (!slot) return 9999;
+  const match = slot.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!match) return 9999;
+  let hours = parseInt(match[1], 10);
+  const mins = parseInt(match[2], 10);
+  const period = match[3].toUpperCase();
+  if (period === "PM" && hours !== 12) hours += 12;
+  if (period === "AM" && hours === 12) hours = 0;
+  return hours * 60 + mins;
+}
+
 export default function OwnerDashboard() {
   const [data, setData] = useState<AppState | null>(null);
   const [authenticated, setAuthenticated] = useState(false);
@@ -72,10 +86,14 @@ export default function OwnerDashboard() {
   const [showPin, setShowPin] = useState(false);
   const [pinError, setPinError] = useState("");
   const [darkMode, setDarkMode] = useState(false);
+  const [toast, setToast] = useState<string>("");
 
   const [activeTab, setActiveTab] = useState<
-    "orders" | "schedule" | "customers" | "services" | "reviews"
+    "orders" | "history" | "schedule" | "customers" | "services" | "reviews"
   >("orders");
+
+  // Prevent polling from overwriting recent optimistic updates
+  const lastMutationAtRef = useRef<number>(0);
 
   // Time assignment map per appointment id
   const [timeDrafts, setTimeDrafts] = useState<Record<string, string>>({});
@@ -85,11 +103,11 @@ export default function OwnerDashboard() {
   const [walkInPhone, setWalkInPhone] = useState("");
   const [walkInServiceIds, setWalkInServiceIds] = useState<string[]>([]);
   const [walkInTime, setWalkInTime] = useState("12:00 PM");
-  const [walkInMsg, setWalkInMsg] = useState("");
 
   // New service form
   const [newSrvName, setNewSrvName] = useState("");
-  const [newSrvCat, setNewSrvCat] = useState<ServiceItem["category"]>("Facial & Skin");
+  const [newSrvCat, setNewSrvCat] =
+    useState<ServiceItem["category"]>("Facial & Skin");
   const [newSrvPrice, setNewSrvPrice] = useState("");
   const [newSrvDuration, setNewSrvDuration] = useState("45");
 
@@ -100,21 +118,31 @@ export default function OwnerDashboard() {
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [today, setToday] = useState<string>("");
 
-  const fetchState = useCallback(async () => {
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(""), 2500);
+  };
+
+  const fetchState = useCallback(async (force = false) => {
+    if (!force && Date.now() - lastMutationAtRef.current < 3500) {
+      return;
+    }
     try {
       const res = await fetch("/api/state", { cache: "no-store" });
       if (res.ok) {
         const json = (await res.json()) as AppState;
-        setData(json);
+        if (force || Date.now() - lastMutationAtRef.current >= 3500) {
+          setData(json);
+        }
       }
     } catch {
-      // ignore
+      // ignore transient network errors
     }
   }, []);
 
   useEffect(() => {
-    fetchState();
-    const interval = setInterval(fetchState, 3000);
+    fetchState(true);
+    const interval = setInterval(() => fetchState(false), 3000);
     return () => clearInterval(interval);
   }, [fetchState]);
 
@@ -162,28 +190,26 @@ export default function OwnerDashboard() {
 
   const toggleParlourOpen = async () => {
     if (!data) return;
+    lastMutationAtRef.current = Date.now();
     const nextOpen = !data.settings.isOpen;
     setData((prev) =>
       prev ? { ...prev, settings: { ...prev.settings, isOpen: nextOpen } } : prev
     );
-    const res = await fetch("/api/settings", {
+    showToast(nextOpen ? "Parlour is now OPEN" : "Parlour is now CLOSED");
+
+    await fetch("/api/settings", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ isOpen: nextOpen }),
     });
-    if (res.ok) {
-      const json = await res.json();
-      if (json.settings) {
-        setData((prev) => (prev ? { ...prev, settings: json.settings } : prev));
-      }
-    }
-    await fetchState();
   };
 
   const updateAppointment = async (
     id: string,
-    updates: { assignedTime?: string; status?: AppointmentStatus }
+    updates: { assignedTime?: string; status?: AppointmentStatus },
+    message?: string
   ) => {
+    lastMutationAtRef.current = Date.now();
     setData((prev) =>
       prev
         ? {
@@ -194,27 +220,42 @@ export default function OwnerDashboard() {
           }
         : prev
     );
+    if (message) showToast(message);
+
     await fetch("/api/appointments", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, ...updates }),
     });
-    await fetchState();
   };
 
   const toggleServiceAvailability = async (srv: ServiceItem) => {
+    lastMutationAtRef.current = Date.now();
+    const nextAvail = !srv.available;
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            services: prev.services.map((s) =>
+              s.id === srv.id ? { ...s, available: nextAvail } : s
+            ),
+          }
+        : prev
+    );
+    showToast(`${srv.name} marked ${nextAvail ? "Available" : "Unavailable"}`);
+
     await fetch("/api/services", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: srv.id, available: !srv.available }),
+      body: JSON.stringify({ id: srv.id, available: nextAvail }),
     });
-    await fetchState();
   };
 
   const handleAddService = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newSrvName || !newSrvPrice) return;
-    await fetch("/api/services", {
+    lastMutationAtRef.current = Date.now();
+    const res = await fetch("/api/services", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -224,14 +265,23 @@ export default function OwnerDashboard() {
         durationMins: Number(newSrvDuration || 45),
       }),
     });
-    setNewSrvName("");
-    setNewSrvPrice("");
-    await fetchState();
+    if (res.ok) {
+      const json = await res.json();
+      if (json.service) {
+        setData((prev) =>
+          prev ? { ...prev, services: [...prev.services, json.service] } : prev
+        );
+      }
+      setNewSrvName("");
+      setNewSrvPrice("");
+      showToast("New service added!");
+    }
   };
 
   const handleAddWalkIn = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!walkInName || walkInServiceIds.length === 0) return;
+    lastMutationAtRef.current = Date.now();
     const res = await fetch("/api/appointments", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -239,7 +289,7 @@ export default function OwnerDashboard() {
         customerName: walkInName,
         customerPhone: walkInPhone || "Walk-in",
         serviceIds: walkInServiceIds,
-        requestedDate: new Date().toISOString().split("T")[0],
+        requestedDate: today || new Date().toISOString().split("T")[0],
         assignedTime: walkInTime,
         status: "Completed",
         isWalkIn: true,
@@ -247,25 +297,43 @@ export default function OwnerDashboard() {
       }),
     });
     if (res.ok) {
+      const json = await res.json();
+      if (json.appointment) {
+        setData((prev) =>
+          prev
+            ? { ...prev, appointments: [json.appointment, ...prev.appointments] }
+            : prev
+        );
+      }
       setWalkInName("");
       setWalkInPhone("");
       setWalkInServiceIds([]);
-      setWalkInMsg("Walk-in visit added to customer history!");
-      setTimeout(() => setWalkInMsg(""), 3000);
-      await fetchState();
+      showToast("Walk-in visit saved to history!");
     }
   };
 
   const handleReplyReview = async (reviewId: string) => {
     const reply = replyDrafts[reviewId];
     if (!reply?.trim()) return;
+    lastMutationAtRef.current = Date.now();
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            reviews: prev.reviews.map((r) =>
+              r.id === reviewId ? { ...r, ownerReply: reply.trim() } : r
+            ),
+          }
+        : prev
+    );
+    setReplyDrafts((prev) => ({ ...prev, [reviewId]: "" }));
+    showToast("Reply published!");
+
     await fetch("/api/reviews", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: reviewId, ownerReply: reply }),
     });
-    setReplyDrafts((prev) => ({ ...prev, [reviewId]: "" }));
-    await fetchState();
   };
 
   if (!authenticated) {
@@ -311,7 +379,7 @@ export default function OwnerDashboard() {
                 value={pin}
                 onChange={(e) => setPin(e.target.value)}
                 placeholder="Enter Owner Password"
-                className="w-full rounded-xl border border-[#E8D5C4] dark:border-[#3A3032] bg-[#FAF7F2] dark:bg-[#141112] px-4 py-2.5 pr-11 text-sm"
+                className="w-full rounded-xl border border-[#E8D5C4] dark:border-[#3A3032] bg-[#FAF7F2] dark:bg-[#141112] px-4 py-2.5 pr-11 text-sm focus:outline-none focus:ring-2 focus:ring-[#C99A7E]"
               />
               <button
                 type="button"
@@ -327,7 +395,7 @@ export default function OwnerDashboard() {
             )}
             <button
               type="submit"
-              className="w-full rounded-full bg-[#231F20] dark:bg-[#EFE7DF] py-2.5 text-sm font-semibold text-white dark:text-[#141112]"
+              className="w-full rounded-full bg-[#231F20] dark:bg-[#C99A7E] py-2.5 text-sm font-semibold text-white dark:text-[#141112] hover:opacity-90 transition"
             >
               Unlock Owner Dashboard
             </button>
@@ -346,59 +414,77 @@ export default function OwnerDashboard() {
   }
 
   const { settings, services, customers, appointments, reviews } = data;
-  const pendingCount = appointments.filter((a) => a.status === "Pending").length;
-  const confirmedToday = appointments.filter(
-    (a) => a.requestedDate === today && a.status === "Confirmed"
+
+  const activeOrders = appointments.filter(
+    (a) => a.status === "Pending" || a.status === "Confirmed" || a.status === "Rescheduled"
   );
+  const pastOrders = appointments.filter(
+    (a) => a.status === "Completed" || a.status === "Cancelled"
+  );
+
+  const pendingCount = appointments.filter((a) => a.status === "Pending").length;
+  const confirmedToday = appointments
+    .filter((a) => a.requestedDate === today && a.status === "Confirmed")
+    .sort(
+      (a, b) =>
+        parseTimeSlotMinutes(a.assignedTime) - parseTimeSlotMinutes(b.assignedTime)
+    );
   const completedCount = appointments.filter((a) => a.status === "Completed").length;
 
-  // Service popularity chart data
   const serviceCounts: Record<string, number> = {};
-  appointments.forEach((a) => {
-    a.serviceNames.forEach((name) => {
-      serviceCounts[name] = (serviceCounts[name] || 0) + 1;
+  appointments
+    .filter((a) => a.status !== "Cancelled")
+    .forEach((a) => {
+      a.serviceNames.forEach((name) => {
+        serviceCounts[name] = (serviceCounts[name] || 0) + 1;
+      });
     });
-  });
   const topServices = Object.entries(serviceCounts)
     .sort((a, b) => b[1] - a[1])
-    .slice(0, 4);
+    .slice(0, 3);
   const maxServiceCount = Math.max(1, ...topServices.map(([, c]) => c));
 
   return (
     <div className="min-h-screen bg-[#FAF7F2] dark:bg-[#141112] text-[#231F20] dark:text-[#F5EFE8]">
+      {/* Toast Notification */}
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 rounded-full bg-[#231F20] dark:bg-[#C99A7E] px-5 py-2.5 text-xs font-semibold text-white dark:text-[#141112] shadow-xl">
+          ✓ {toast}
+        </div>
+      )}
+
       {/* Owner Header */}
-      <header className="sticky top-0 z-40 border-b border-[#E8D5C4] dark:border-[#2E2627] bg-[#FAF7F2]/95 dark:bg-[#141112]/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+      <header className="sticky top-0 z-40 border-b border-[#E8D5C4]/80 dark:border-[#2E2627] bg-[#FAF7F2]/95 dark:bg-[#141112]/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3">
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#E8D5C4] dark:border-[#3A3032] px-3 py-1.5 text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/5"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#E8D5C4] dark:border-[#3A3032] px-3.5 py-1.5 text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/5 transition"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Customer Site
             </Link>
             <div>
-              <h1 className="font-serif-display text-lg sm:text-xl font-bold">
-                Owner Dashboard — {settings.name}
+              <h1 className="font-serif-display text-lg sm:text-xl font-bold leading-tight">
+                {settings.name} — Owner
               </h1>
               <p className="text-[11px] text-[#7A6E6F] dark:text-[#A89B9C]">
-                Changes sync live to all customer screens
+                Live synced with customers
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            {/* Prominent Open / Closed Toggle */}
+          <div className="flex items-center gap-2.5">
             <button
               onClick={toggleParlourOpen}
-              className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold shadow-sm transition ${
+              className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold shadow-sm transition active:scale-95 ${
                 settings.isOpen
                   ? "bg-emerald-600 text-white hover:bg-emerald-700"
                   : "bg-rose-600 text-white hover:bg-rose-700"
               }`}
             >
-              <Power className="h-4 w-4" />
-              Parlour: {settings.isOpen ? "OPEN (Click to Close)" : "CLOSED (Click to Open)"}
+              <Power className="h-3.5 w-3.5" />
+              {settings.isOpen ? "OPEN (Click to Close)" : "CLOSED (Click to Open)"}
             </button>
 
             <button
@@ -424,63 +510,75 @@ export default function OwnerDashboard() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 space-y-8">
-        {/* Daily Summary & Analytics Row */}
+      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 space-y-7">
+        {/* Clean Summary KPI Row */}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="rounded-2xl border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#1D1819] p-4">
+          <div className="rounded-2xl border border-[#E8D5C4]/80 dark:border-[#2E2627] bg-white dark:bg-[#1D1819] p-4">
             <p className="text-xs text-[#7A6E6F] dark:text-[#A89B9C]">Pending Requests</p>
             <p className="mt-1 text-2xl font-bold text-amber-600 dark:text-amber-400">
               {pendingCount}
             </p>
           </div>
-          <div className="rounded-2xl border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#1D1819] p-4">
+          <div className="rounded-2xl border border-[#E8D5C4]/80 dark:border-[#2E2627] bg-white dark:bg-[#1D1819] p-4">
             <p className="text-xs text-[#7A6E6F] dark:text-[#A89B9C]">Confirmed Today</p>
             <p className="mt-1 text-2xl font-bold text-emerald-600 dark:text-emerald-400">
               {confirmedToday.length}
             </p>
           </div>
-          <div className="rounded-2xl border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#1D1819] p-4">
+          <div className="rounded-2xl border border-[#E8D5C4]/80 dark:border-[#2E2627] bg-white dark:bg-[#1D1819] p-4">
             <p className="text-xs text-[#7A6E6F] dark:text-[#A89B9C]">Completed Visits</p>
             <p className="mt-1 text-2xl font-bold">{completedCount}</p>
           </div>
-          <div className="rounded-2xl border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#1D1819] p-4">
-            <p className="text-xs text-[#7A6E6F] dark:text-[#A89B9C]">Total Customers</p>
+          <div className="rounded-2xl border border-[#E8D5C4]/80 dark:border-[#2E2627] bg-white dark:bg-[#1D1819] p-4">
+            <p className="text-xs text-[#7A6E6F] dark:text-[#A89B9C]">Registered Clients</p>
             <p className="mt-1 text-2xl font-bold">{customers.length}</p>
           </div>
 
-          {/* Mini Popular Services Bar Chart */}
-          <div className="rounded-2xl border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#1D1819] p-4">
+          <div className="rounded-2xl border border-[#E8D5C4]/80 dark:border-[#2E2627] bg-white dark:bg-[#1D1819] p-4">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-[#9B6348] dark:text-[#DFAC92] mb-2">
               <BarChart3 className="h-3.5 w-3.5" />
-              Top Services
+              Popular Services
             </div>
-            <div className="space-y-1.5">
-              {topServices.map(([name, count]) => (
-                <div key={name} className="text-[11px]">
-                  <div className="flex justify-between mb-0.5">
-                    <span className="truncate max-w-[130px]">{name}</span>
-                    <span className="font-bold">{count}</span>
+            {topServices.length === 0 ? (
+              <p className="text-xs text-[#7A6E6F]">No bookings yet</p>
+            ) : (
+              <div className="space-y-1.5">
+                {topServices.map(([name, count]) => (
+                  <div key={name} className="text-[11px]">
+                    <div className="flex justify-between mb-0.5">
+                      <span className="truncate max-w-[130px]">{name}</span>
+                      <span className="font-bold">{count}</span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-[#EFE7DF] dark:bg-[#2A2325]">
+                      <div
+                        className="h-1.5 rounded-full bg-[#C99A7E]"
+                        style={{ width: `${(count / maxServiceCount) * 100}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="h-1.5 w-full rounded-full bg-[#EFE7DF] dark:bg-[#2A2325]">
-                    <div
-                      className="h-1.5 rounded-full bg-[#C99A7E]"
-                      style={{ width: `${(count / maxServiceCount) * 100}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="flex flex-wrap gap-2 border-b border-[#E8D5C4] dark:border-[#2E2627] pb-3">
+        {/* Clean Navigation Tabs */}
+        <div className="flex flex-wrap gap-2 border-b border-[#E8D5C4]/80 dark:border-[#2E2627] pb-3">
           {[
-            { id: "orders", label: "Customer Orders & Time Assignment", icon: Calendar },
+            {
+              id: "orders",
+              label: `Active Orders (${activeOrders.length})`,
+              icon: Calendar,
+            },
+            {
+              id: "history",
+              label: `Order History (${pastOrders.length})`,
+              icon: History,
+            },
             { id: "schedule", label: "Today's Schedule & Walk-Ins", icon: Clock },
-            { id: "customers", label: "Customer History", icon: Users },
-            { id: "services", label: "Services & Availability", icon: Sparkles },
-            { id: "reviews", label: "Public Reviews", icon: MessageSquare },
+            { id: "customers", label: "Client Profiles", icon: Users },
+            { id: "services", label: "Services", icon: Sparkles },
+            { id: "reviews", label: `Reviews (${reviews.length})`, icon: MessageSquare },
           ].map((tab) => {
             const Icon = tab.icon;
             return (
@@ -490,7 +588,7 @@ export default function OwnerDashboard() {
                 className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition ${
                   activeTab === tab.id
                     ? "bg-[#231F20] dark:bg-[#C99A7E] text-white dark:text-[#141112]"
-                    : "bg-white dark:bg-[#1D1819] border border-[#E8D5C4] dark:border-[#3A3032]"
+                    : "bg-white dark:bg-[#1D1819] border border-[#E8D5C4] dark:border-[#3A3032] hover:border-[#C99A7E]"
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -500,114 +598,183 @@ export default function OwnerDashboard() {
           })}
         </div>
 
-        {/* TAB 1: Incoming Orders & Time Assignment */}
+        {/* TAB 1: Active Orders Queue ONLY (Pending / Confirmed / Rescheduled) */}
         {activeTab === "orders" && (
           <div className="space-y-4">
-            {appointments.map((apt) => {
-              const pastCount = appointments.filter(
-                (a) => a.customerId === apt.customerId && a.status === "Completed"
-              ).length;
-              const draftTime = timeDrafts[apt.id] ?? apt.assignedTime ?? "11:30 AM";
+            {activeOrders.length === 0 ? (
+              <div className="rounded-3xl border border-dashed border-[#D9C8BC] dark:border-[#3A3032] p-10 text-center text-sm text-[#7A6E6F]">
+                No active appointment requests right now. Completed &amp; cancelled visits
+                are in the <strong>Order History</strong> tab.
+              </div>
+            ) : (
+              activeOrders.map((apt) => {
+                const pastCount = appointments.filter(
+                  (a) => a.customerId === apt.customerId && a.status === "Completed"
+                ).length;
+                const draftTime = timeDrafts[apt.id] ?? apt.assignedTime ?? "11:30 AM";
 
-              return (
-                <div
-                  key={apt.id}
-                  className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-3xl border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#1D1819] p-5"
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                          apt.status === "Pending"
-                            ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                            : apt.status === "Confirmed"
-                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                            : apt.status === "Completed"
-                            ? "bg-sky-500/15 text-sky-700 dark:text-sky-300"
-                            : "bg-rose-500/15 text-rose-700 dark:text-rose-300"
-                        }`}
-                      >
-                        {apt.status}
-                      </span>
-                      <span className="font-bold text-base">{apt.customerName}</span>
-                      <span className="text-xs text-[#7A6E6F] dark:text-[#A89B9C]">
-                        ({apt.customerPhone}) • {pastCount} past visits
-                      </span>
+                return (
+                  <div
+                    key={apt.id}
+                    className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-3xl border border-[#E8D5C4] dark:border-[#2E2627] bg-white dark:bg-[#1D1819] p-5 shadow-sm"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                            apt.status === "Pending"
+                              ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                              : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                          }`}
+                        >
+                          {apt.status}
+                        </span>
+                        <span className="font-bold text-base">{apt.customerName}</span>
+                        <span className="text-xs text-[#7A6E6F] dark:text-[#A89B9C]">
+                          {apt.customerPhone} • {pastCount} completed visits
+                        </span>
+                      </div>
+
+                      <p className="text-sm font-semibold text-[#9B6348] dark:text-[#DFAC92]">
+                        {apt.serviceNames.join(" + ")} — ₹{apt.totalPrice}
+                      </p>
+                      <p className="text-xs text-[#6B5E5E] dark:text-[#B8ACAC]">
+                        Date: <strong>{apt.requestedDate}</strong>
+                        {apt.assignedTime ? (
+                          <>
+                            {" "}
+                            • Assigned Time: <strong>{apt.assignedTime}</strong>
+                          </>
+                        ) : (
+                          <> • Needs time assignment</>
+                        )}
+                        {apt.notes && <> • Note: &ldquo;{apt.notes}&rdquo;</>}
+                      </p>
                     </div>
 
-                    <p className="text-sm font-medium text-[#9B6348] dark:text-[#DFAC92]">
-                      {apt.serviceNames.join(" + ")} — ₹{apt.totalPrice}
-                    </p>
-                    <p className="text-xs text-[#6B5E5E] dark:text-[#B8ACAC]">
-                      Requested Date: <strong>{apt.requestedDate}</strong>
-                      {apt.assignedTime && (
-                        <>
-                          {" "}
-                          • Current Assigned Time: <strong>{apt.assignedTime}</strong>
-                        </>
-                      )}
-                      {apt.notes && <> • Note: &ldquo;{apt.notes}&rdquo;</>}
-                    </p>
-                  </div>
-
-                  {/* Time Slot Assignment Controls */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      value={draftTime}
-                      onChange={(e) =>
-                        setTimeDrafts((prev) => ({ ...prev, [apt.id]: e.target.value }))
-                      }
-                      className="rounded-xl border border-[#E8D5C4] dark:border-[#3A3032] bg-[#FAF7F2] dark:bg-[#141112] px-3 py-2 text-xs font-semibold"
-                    >
-                      {TIME_SLOTS.map((slot) => (
-                        <option key={slot} value={slot}>
-                          {slot}
-                        </option>
-                      ))}
-                    </select>
-
-                    <button
-                      onClick={() =>
-                        updateAppointment(apt.id, {
-                          assignedTime: draftTime,
-                          status: "Confirmed",
-                        })
-                      }
-                      className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 transition"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Assign &amp; Confirm
-                    </button>
-
-                    {apt.status !== "Completed" && (
-                      <button
-                        onClick={() =>
-                          updateAppointment(apt.id, { status: "Completed" })
+                    {/* Action Controls */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={draftTime}
+                        onChange={(e) =>
+                          setTimeDrafts((prev) => ({ ...prev, [apt.id]: e.target.value }))
                         }
-                        className="rounded-full border border-[#D9C8BC] dark:border-[#3A3032] px-3.5 py-2 text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/5"
+                        className="rounded-xl border border-[#E8D5C4] dark:border-[#3A3032] bg-[#FAF7F2] dark:bg-[#141112] px-3 py-2 text-xs font-semibold"
                       >
-                        Mark Completed
-                      </button>
-                    )}
+                        {TIME_SLOTS.map((slot) => (
+                          <option key={slot} value={slot}>
+                            {slot}
+                          </option>
+                        ))}
+                      </select>
 
-                    {apt.status !== "Cancelled" && apt.status !== "Completed" && (
                       <button
                         onClick={() =>
-                          updateAppointment(apt.id, { status: "Cancelled" })
+                          updateAppointment(
+                            apt.id,
+                            { assignedTime: draftTime, status: "Confirmed" },
+                            `Confirmed for ${draftTime}`
+                          )
                         }
-                        className="rounded-full border border-rose-300 dark:border-rose-800 px-3.5 py-2 text-xs font-semibold text-rose-600 dark:text-rose-300"
+                        className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 active:scale-95 transition"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        {apt.status === "Confirmed" ? "Update Time" : "Assign & Confirm"}
+                      </button>
+
+                      {apt.status === "Confirmed" && (
+                        <button
+                          onClick={() =>
+                            updateAppointment(
+                              apt.id,
+                              { status: "Completed" },
+                              "Marked as Completed"
+                            )
+                          }
+                          className="rounded-full bg-[#231F20] dark:bg-[#EFE7DF] px-4 py-2 text-xs font-semibold text-white dark:text-[#141112] active:scale-95 transition"
+                        >
+                          Mark Completed
+                        </button>
+                      )}
+
+                      <button
+                        onClick={() =>
+                          updateAppointment(
+                            apt.id,
+                            { status: "Cancelled" },
+                            "Appointment Cancelled"
+                          )
+                        }
+                        className="rounded-full border border-rose-300 dark:border-rose-800 px-3.5 py-2 text-xs font-semibold text-rose-600 dark:text-rose-300 hover:bg-rose-500/10 active:scale-95 transition"
                       >
                         Cancel
                       </button>
-                    )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         )}
 
-        {/* TAB 2: Today's Schedule + Walk-In Entry */}
+        {/* TAB 2: Owner Order History (Completed & Cancelled — Read-Only!) */}
+        {activeTab === "history" && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-serif-display text-2xl font-bold">
+                Past Orders &amp; Cancelled Visits
+              </h2>
+              <span className="text-xs text-[#7A6E6F] dark:text-[#A89B9C]">
+                Cancelled orders cannot be marked completed
+              </span>
+            </div>
+
+            {pastOrders.length === 0 ? (
+              <div className="rounded-3xl border border-dashed border-[#D9C8BC] dark:border-[#3A3032] p-10 text-center text-sm text-[#7A6E6F]">
+                No completed or cancelled orders yet.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {pastOrders.map((apt) => (
+                  <div
+                    key={apt.id}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-[#E8D5C4]/80 dark:border-[#2E2627] bg-white dark:bg-[#1D1819] p-4"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                            apt.status === "Completed"
+                              ? "bg-sky-500/15 text-sky-700 dark:text-sky-300"
+                              : "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                          }`}
+                        >
+                          {apt.status === "Completed" ? (
+                            <CheckCircle2 className="h-3 w-3" />
+                          ) : (
+                            <XCircle className="h-3 w-3" />
+                          )}
+                          {apt.status}
+                        </span>
+                        <span className="font-semibold text-sm">{apt.customerName}</span>
+                        <span className="text-xs text-[#7A6E6F]">
+                          ({apt.customerPhone})
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#6B5E5E] dark:text-[#B8ACAC]">
+                        {apt.serviceNames.join(" + ")} • Date: {apt.requestedDate}
+                        {apt.assignedTime ? ` • ${apt.assignedTime}` : ""}
+                      </p>
+                    </div>
+                    <span className="font-bold text-sm">₹{apt.totalPrice}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: Today's Schedule + Walk-In Entry */}
         {activeTab === "schedule" && (
           <div className="grid gap-8 lg:grid-cols-12">
             <div className="lg:col-span-7 space-y-4">
@@ -615,15 +782,15 @@ export default function OwnerDashboard() {
                 Today&apos;s Confirmed Schedule ({today})
               </h2>
               {confirmedToday.length === 0 ? (
-                <p className="text-sm text-[#7A6E6F]">
-                  No confirmed slots for today yet. Assign times in the Orders tab!
-                </p>
+                <div className="rounded-3xl border border-dashed border-[#D9C8BC] dark:border-[#3A3032] p-8 text-center text-sm text-[#7A6E6F]">
+                  No confirmed slots for today yet. Assign times in the Active Orders tab!
+                </div>
               ) : (
                 <div className="space-y-3">
                   {confirmedToday.map((apt) => (
                     <div
                       key={apt.id}
-                      className="flex items-center justify-between rounded-2xl border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#1D1819] p-4"
+                      className="flex items-center justify-between rounded-2xl border border-[#E8D5C4] dark:border-[#2E2627] bg-white dark:bg-[#1D1819] p-4"
                     >
                       <div className="flex items-center gap-4">
                         <span className="rounded-xl bg-[#C99A7E]/20 px-3 py-2 text-xs font-bold text-[#9B6348] dark:text-[#DFAC92]">
@@ -637,10 +804,16 @@ export default function OwnerDashboard() {
                         </div>
                       </div>
                       <button
-                        onClick={() => updateAppointment(apt.id, { status: "Completed" })}
-                        className="rounded-full bg-[#231F20] dark:bg-[#C99A7E] px-3.5 py-1.5 text-xs font-semibold text-white dark:text-[#141112]"
+                        onClick={() =>
+                          updateAppointment(
+                            apt.id,
+                            { status: "Completed" },
+                            "Marked as Completed"
+                          )
+                        }
+                        className="rounded-full bg-[#231F20] dark:bg-[#C99A7E] px-4 py-1.5 text-xs font-semibold text-white dark:text-[#141112] active:scale-95 transition"
                       >
-                        Complete
+                        Mark Completed
                       </button>
                     </div>
                   ))}
@@ -648,21 +821,19 @@ export default function OwnerDashboard() {
               )}
             </div>
 
-            {/* Walk-In Customer Form */}
             <div className="lg:col-span-5">
               <form
                 onSubmit={handleAddWalkIn}
-                className="rounded-3xl border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#1D1819] p-6 space-y-4"
+                className="rounded-3xl border border-[#E8D5C4] dark:border-[#2E2627] bg-white dark:bg-[#1D1819] p-6 space-y-4"
               >
                 <div className="flex items-center gap-2">
                   <UserPlus className="h-5 w-5 text-[#C99A7E]" />
                   <h3 className="font-serif-display text-xl font-bold">
-                    Add Walk-In Customer Visit
+                    Add Walk-In Visit
                   </h3>
                 </div>
                 <p className="text-xs text-[#7A6E6F] dark:text-[#A89B9C]">
-                  Record walk-in visitors so their &ldquo;when they did what&rdquo; history
-                  is always accurate.
+                  Record walk-in visitors so their service history stays complete.
                 </p>
                 <input
                   type="text"
@@ -716,12 +887,9 @@ export default function OwnerDashboard() {
                     </option>
                   ))}
                 </select>
-                {walkInMsg && (
-                  <p className="text-xs font-semibold text-emerald-600">{walkInMsg}</p>
-                )}
                 <button
                   type="submit"
-                  className="w-full rounded-full bg-[#C99A7E] py-2.5 text-xs font-semibold text-white"
+                  className="w-full rounded-full bg-[#C99A7E] py-2.5 text-xs font-semibold text-white hover:opacity-90 active:scale-95 transition"
                 >
                   Save Walk-In Visit
                 </button>
@@ -730,66 +898,79 @@ export default function OwnerDashboard() {
           </div>
         )}
 
-        {/* TAB 3: Customer Directory & History */}
+        {/* TAB 4: Client Profiles & History */}
         {activeTab === "customers" && (
           <div className="grid gap-6 lg:grid-cols-12">
             <div className="lg:col-span-5 space-y-3">
-              {customers.map((c) => {
-                const count = appointments.filter((a) => a.customerId === c.id).length;
-                return (
-                  <button
-                    key={c.id}
-                    onClick={() => setSelectedCustomerId(c.id)}
-                    className={`w-full text-left rounded-2xl border p-4 transition ${
-                      selectedCustomerId === c.id
-                        ? "border-[#C99A7E] bg-white dark:bg-[#241C1D]"
-                        : "border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#1D1819]"
-                    }`}
-                  >
-                    <div className="flex justify-between items-center">
-                      <span className="font-semibold">{c.name}</span>
-                      <span className="text-xs font-semibold text-[#9B6348] dark:text-[#DFAC92]">
-                        {count} visits
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#7A6E6F] dark:text-[#A89B9C] mt-0.5">
-                      {c.phone} {c.skinNotes ? `• ${c.skinNotes}` : ""}
-                    </p>
-                  </button>
-                );
-              })}
+              {customers.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[#D9C8BC] dark:border-[#3A3032] p-6 text-sm text-[#7A6E6F]">
+                  No registered clients yet.
+                </div>
+              ) : (
+                customers.map((c) => {
+                  const count = appointments.filter((a) => a.customerId === c.id).length;
+                  return (
+                    <button
+                      key={c.id}
+                      onClick={() => setSelectedCustomerId(c.id)}
+                      className={`w-full text-left rounded-2xl border p-4 transition ${
+                        selectedCustomerId === c.id
+                          ? "border-[#C99A7E] bg-white dark:bg-[#241C1D]"
+                          : "border-[#E8D5C4] dark:border-[#2E2627] bg-white dark:bg-[#1D1819]"
+                      }`}
+                    >
+                      <div className="flex justify-between items-center">
+                        <span className="font-semibold">{c.name}</span>
+                        <span className="text-xs font-semibold text-[#9B6348] dark:text-[#DFAC92]">
+                          {count} visits
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#7A6E6F] dark:text-[#A89B9C] mt-0.5">
+                        {c.phone} {c.skinNotes ? `• ${c.skinNotes}` : ""}
+                      </p>
+                    </button>
+                  );
+                })
+              )}
             </div>
 
-            <div className="lg:col-span-7 rounded-3xl border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#1D1819] p-6">
+            <div className="lg:col-span-7 rounded-3xl border border-[#E8D5C4] dark:border-[#2E2627] bg-white dark:bg-[#1D1819] p-6">
               {selectedCustomerId ? (
                 <div className="space-y-4">
                   <h3 className="font-serif-display text-2xl font-bold">
                     Visit History —{" "}
                     {customers.find((c) => c.id === selectedCustomerId)?.name}
                   </h3>
-                  {appointments
-                    .filter((a) => a.customerId === selectedCustomerId)
-                    .map((a) => (
-                      <div
-                        key={a.id}
-                        className="rounded-2xl bg-[#FAF7F2] dark:bg-[#141112] p-4 flex justify-between items-center"
-                      >
-                        <div>
-                          <p className="text-xs text-[#7A6E6F]">
-                            {a.requestedDate} • {a.assignedTime || "No time assigned"} •{" "}
-                            <strong>{a.status}</strong>
-                          </p>
-                          <p className="font-semibold text-sm mt-0.5">
-                            {a.serviceNames.join(" + ")}
-                          </p>
+                  {appointments.filter((a) => a.customerId === selectedCustomerId)
+                    .length === 0 ? (
+                    <p className="text-sm text-[#7A6E6F]">
+                      This client has not booked any visits yet.
+                    </p>
+                  ) : (
+                    appointments
+                      .filter((a) => a.customerId === selectedCustomerId)
+                      .map((a) => (
+                        <div
+                          key={a.id}
+                          className="rounded-2xl bg-[#FAF7F2] dark:bg-[#141112] p-4 flex justify-between items-center"
+                        >
+                          <div>
+                            <p className="text-xs text-[#7A6E6F]">
+                              {a.requestedDate} • {a.assignedTime || "No time assigned"} •{" "}
+                              <strong>{a.status}</strong>
+                            </p>
+                            <p className="font-semibold text-sm mt-0.5">
+                              {a.serviceNames.join(" + ")}
+                            </p>
+                          </div>
+                          <span className="font-bold text-sm">₹{a.totalPrice}</span>
                         </div>
-                        <span className="font-bold text-sm">₹{a.totalPrice}</span>
-                      </div>
-                    ))}
+                      ))
+                  )}
                 </div>
               ) : (
                 <p className="text-sm text-[#7A6E6F]">
-                  Select a customer on the left to inspect when they visited and what
+                  Select a client on the left to inspect when they visited and what
                   services they took.
                 </p>
               )}
@@ -797,14 +978,14 @@ export default function OwnerDashboard() {
           </div>
         )}
 
-        {/* TAB 4: Services & Availability */}
+        {/* TAB 5: Services & Availability */}
         {activeTab === "services" && (
           <div className="grid gap-8 lg:grid-cols-12">
             <div className="lg:col-span-8 space-y-3">
               {services.map((srv) => (
                 <div
                   key={srv.id}
-                  className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#1D1819] p-4"
+                  className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#E8D5C4] dark:border-[#2E2627] bg-white dark:bg-[#1D1819] p-4"
                 >
                   <div>
                     <p className="text-[11px] font-semibold uppercase text-[#9B6348] dark:text-[#DFAC92]">
@@ -817,13 +998,15 @@ export default function OwnerDashboard() {
                   </div>
                   <button
                     onClick={() => toggleServiceAvailability(srv)}
-                    className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                    className={`rounded-full px-4 py-1.5 text-xs font-semibold transition active:scale-95 ${
                       srv.available
                         ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
                         : "bg-stone-500/15 text-stone-600 dark:text-stone-400"
                     }`}
                   >
-                    {srv.available ? "● Available (Click to Pause)" : "○ Unavailable (Click to Enable)"}
+                    {srv.available
+                      ? "● Available (Click to Pause)"
+                      : "○ Unavailable (Click to Enable)"}
                   </button>
                 </div>
               ))}
@@ -832,7 +1015,7 @@ export default function OwnerDashboard() {
             <div className="lg:col-span-4">
               <form
                 onSubmit={handleAddService}
-                className="rounded-3xl border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#1D1819] p-6 space-y-3"
+                className="rounded-3xl border border-[#E8D5C4] dark:border-[#2E2627] bg-white dark:bg-[#1D1819] p-6 space-y-3"
               >
                 <div className="flex items-center gap-2">
                   <Plus className="h-5 w-5 text-[#C99A7E]" />
@@ -877,7 +1060,7 @@ export default function OwnerDashboard() {
                 </div>
                 <button
                   type="submit"
-                  className="w-full rounded-full bg-[#C99A7E] py-2.5 text-xs font-semibold text-white"
+                  className="w-full rounded-full bg-[#C99A7E] py-2.5 text-xs font-semibold text-white active:scale-95 transition"
                 >
                   Add Service
                 </button>
@@ -886,52 +1069,61 @@ export default function OwnerDashboard() {
           </div>
         )}
 
-        {/* TAB 5: Public Reviews */}
+        {/* TAB 6: Public Reviews */}
         {activeTab === "reviews" && (
           <div className="space-y-4">
-            {reviews.map((rev) => (
-              <div
-                key={rev.id}
-                className="rounded-2xl border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#1D1819] p-5 space-y-3"
-              >
-                <div className="flex items-center justify-between">
-                  <div>
-                    <span className="font-semibold">{rev.customerName}</span>
-                    <span className="text-xs text-[#7A6E6F] ml-2">
-                      ({rev.serviceName}) • {rev.createdAt}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1 text-amber-500 font-bold text-sm">
-                    <Star className="h-4 w-4 fill-amber-400" />
-                    {rev.rating}
-                  </div>
-                </div>
-                <p className="text-sm">&ldquo;{rev.comment}&rdquo;</p>
-                {rev.ownerReply ? (
-                  <p className="text-xs text-[#9B6348] dark:text-[#DFAC92]">
-                    Your reply: {rev.ownerReply}
-                  </p>
-                ) : (
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      placeholder="Write a thank-you reply..."
-                      value={replyDrafts[rev.id] || ""}
-                      onChange={(e) =>
-                        setReplyDrafts((prev) => ({ ...prev, [rev.id]: e.target.value }))
-                      }
-                      className="flex-1 rounded-xl border border-[#E8D5C4] dark:border-[#3A3032] bg-[#FAF7F2] dark:bg-[#141112] px-3 py-1.5 text-xs"
-                    />
-                    <button
-                      onClick={() => handleReplyReview(rev.id)}
-                      className="rounded-full bg-[#231F20] dark:bg-[#C99A7E] px-4 py-1.5 text-xs font-semibold text-white dark:text-[#141112]"
-                    >
-                      Reply
-                    </button>
-                  </div>
-                )}
+            {reviews.length === 0 ? (
+              <div className="rounded-3xl border border-dashed border-[#D9C8BC] dark:border-[#3A3032] p-10 text-center text-sm text-[#7A6E6F]">
+                No customer reviews yet.
               </div>
-            ))}
+            ) : (
+              reviews.map((rev) => (
+                <div
+                  key={rev.id}
+                  className="rounded-2xl border border-[#E8D5C4] dark:border-[#2E2627] bg-white dark:bg-[#1D1819] p-5 space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="font-semibold">{rev.customerName}</span>
+                      <span className="text-xs text-[#7A6E6F] ml-2">
+                        ({rev.serviceName}) • {rev.createdAt}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1 text-amber-500 font-bold text-sm">
+                      <Star className="h-4 w-4 fill-amber-400" />
+                      {rev.rating}
+                    </div>
+                  </div>
+                  <p className="text-sm">&ldquo;{rev.comment}&rdquo;</p>
+                  {rev.ownerReply ? (
+                    <p className="text-xs text-[#9B6348] dark:text-[#DFAC92]">
+                      Your reply: {rev.ownerReply}
+                    </p>
+                  ) : (
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="Write a thank-you reply..."
+                        value={replyDrafts[rev.id] || ""}
+                        onChange={(e) =>
+                          setReplyDrafts((prev) => ({
+                            ...prev,
+                            [rev.id]: e.target.value,
+                          }))
+                        }
+                        className="flex-1 rounded-xl border border-[#E8D5C4] dark:border-[#3A3032] bg-[#FAF7F2] dark:bg-[#141112] px-3 py-1.5 text-xs"
+                      />
+                      <button
+                        onClick={() => handleReplyReview(rev.id)}
+                        className="rounded-full bg-[#231F20] dark:bg-[#C99A7E] px-4 py-1.5 text-xs font-semibold text-white dark:text-[#141112] active:scale-95 transition"
+                      >
+                        Reply
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
           </div>
         )}
       </main>
