@@ -152,19 +152,7 @@ export default function OwnerDashboard() {
       setAuthenticated(true);
       sessionStorage.setItem("sangeeta_owner_auth", "1");
     } else {
-      setPinError("Incorrect PIN. Try demo PIN: 1234");
-    }
-  };
-
-  const handleDemoOwnerLogin = async () => {
-    const res = await fetch("/api/auth/owner", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ demo: true }),
-    });
-    if (res.ok) {
-      setAuthenticated(true);
-      sessionStorage.setItem("sangeeta_owner_auth", "1");
+      setPinError("Incorrect Owner Password. Please try again.");
     }
   };
 
@@ -305,24 +293,18 @@ export default function OwnerDashboard() {
               Sangeeta Studio Owner Login
             </h1>
             <p className="text-xs text-[#6B5E5E] dark:text-[#B8ACAC] mt-1">
-              Enter your Owner PIN to manage Open/Closed status, assign appointment
+              Enter your Owner Password to manage Open/Closed status, assign appointment
               times, and view customer history.
             </p>
           </div>
 
-          <button
-            onClick={handleDemoOwnerLogin}
-            className="w-full rounded-full bg-[#C99A7E] py-2.5 text-xs font-semibold text-white hover:opacity-90 transition"
-          >
-            ⚡ 1-Click Demo Owner Login
-          </button>
-
           <form onSubmit={handlePinLogin} className="space-y-3">
             <input
               type="password"
+              required
               value={pin}
               onChange={(e) => setPin(e.target.value)}
-              placeholder="Enter Owner PIN (default: 1234)"
+              placeholder="Enter Owner Password"
               className="w-full rounded-xl border border-[#E8D5C4] dark:border-[#3A3032] bg-[#FAF7F2] dark:bg-[#141112] px-4 py-2.5 text-sm"
             />
             {pinError && (

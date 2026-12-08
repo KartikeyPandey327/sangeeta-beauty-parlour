@@ -152,22 +152,6 @@ export default function CustomerPortal() {
     });
   };
 
-  const handleDemoLogin = async () => {
-    setAuthError("");
-    const res = await fetch("/api/auth/customer", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "demo" }),
-    });
-    const json = await res.json();
-    if (res.ok && json.customer) {
-      setCurrentUser(json.customer);
-      setProfileNotes(json.customer.skinNotes || "");
-      localStorage.setItem("sangeeta_customer", JSON.stringify(json.customer));
-      setAuthModalOpen(false);
-    }
-  };
-
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError("");
@@ -763,17 +747,23 @@ export default function CustomerPortal() {
                   <div className="flex gap-2">
                     <button
                       type="button"
-                      onClick={handleDemoLogin}
+                      onClick={() => {
+                        setAuthTab("login");
+                        setAuthModalOpen(true);
+                      }}
                       className="rounded-full bg-[#C99A7E] px-4 py-2 text-xs font-semibold text-white hover:opacity-90 transition"
                     >
-                      1-Click Demo Login
+                      Sign In
                     </button>
                     <button
                       type="button"
-                      onClick={() => setAuthModalOpen(true)}
+                      onClick={() => {
+                        setAuthTab("register");
+                        setAuthModalOpen(true);
+                      }}
                       className="rounded-full border border-[#D9C8BC] dark:border-[#3A3032] px-4 py-2 text-xs font-semibold"
                     >
-                      Login / Signup
+                      Create Account
                     </button>
                   </div>
                 </div>
@@ -871,16 +861,22 @@ export default function CustomerPortal() {
             </p>
             <div className="flex justify-center gap-3">
               <button
-                onClick={handleDemoLogin}
+                onClick={() => {
+                  setAuthTab("login");
+                  setAuthModalOpen(true);
+                }}
                 className="rounded-full bg-[#C99A7E] px-5 py-2.5 text-xs font-semibold text-white"
               >
-                1-Click Demo Login (Priya Sharma)
+                Sign In
               </button>
               <button
-                onClick={() => setAuthModalOpen(true)}
+                onClick={() => {
+                  setAuthTab("register");
+                  setAuthModalOpen(true);
+                }}
                 className="rounded-full border border-[#D9C8BC] dark:border-[#3A3032] px-5 py-2.5 text-xs font-semibold"
               >
-                Sign In / Register
+                Create Account
               </button>
             </div>
           </div>
@@ -1286,16 +1282,10 @@ export default function CustomerPortal() {
             <h3 className="font-serif-display text-2xl font-bold mb-1">
               Customer Account
             </h3>
-            <p className="text-xs text-[#6B5E5E] dark:text-[#B8ACAC] mb-4">
-              Track your appointments, visit history, and share reviews.
+            <p className="text-xs text-[#6B5E5E] dark:text-[#B8ACAC] mb-5">
+              Sign in or create a new account to book appointments, track your visit
+              history, and post reviews.
             </p>
-
-            <button
-              onClick={handleDemoLogin}
-              className="w-full rounded-full bg-[#C99A7E] py-2.5 text-xs font-semibold text-white mb-5 hover:opacity-90 transition"
-            >
-              ⚡ 1-Click Demo Login (Priya Sharma)
-            </button>
 
             <div className="flex gap-2 mb-4 border-b border-[#E8D5C4] dark:border-[#3A3032] pb-2 text-xs font-semibold">
               <button
@@ -1337,7 +1327,7 @@ export default function CustomerPortal() {
                 <input
                   type="text"
                   required
-                  placeholder="Phone number or email (e.g. 9876500001)"
+                  placeholder="Phone number or email"
                   value={authIdentifier}
                   onChange={(e) => setAuthIdentifier(e.target.value)}
                   className="w-full rounded-xl border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#141112] px-3.5 py-2.5 text-sm"
@@ -1345,7 +1335,7 @@ export default function CustomerPortal() {
                 <input
                   type="password"
                   required
-                  placeholder="Password (demo: demo)"
+                  placeholder="Password"
                   value={authPassword}
                   onChange={(e) => setAuthPassword(e.target.value)}
                   className="w-full rounded-xl border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#141112] px-3.5 py-2.5 text-sm"

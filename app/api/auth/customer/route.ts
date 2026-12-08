@@ -7,15 +7,6 @@ export async function POST(req: NextRequest) {
   const db = await readDatabase();
   const { action } = body;
 
-  if (action === 'demo') {
-    const demoUser = db.customers[0];
-    if (!demoUser) {
-      return NextResponse.json({ error: 'No demo user found' }, { status: 404 });
-    }
-    const { password: _pw, ...safeUser } = demoUser;
-    return NextResponse.json({ customer: safeUser });
-  }
-
   if (action === 'login') {
     const identifier = String(body.identifier || '').trim().toLowerCase();
     const password = String(body.password || '');
@@ -38,12 +29,12 @@ export async function POST(req: NextRequest) {
     const name = String(body.name || '').trim();
     const phone = String(body.phone || '').trim();
     const email = String(body.email || '').trim().toLowerCase();
-    const password = String(body.password || '1234');
+    const password = String(body.password || '').trim();
     const skinNotes = String(body.skinNotes || '').trim();
 
-    if (!name || !phone) {
+    if (!name || !phone || !password) {
       return NextResponse.json(
-        { error: 'Name and phone number are required.' },
+        { error: 'Name, phone number, and password are required.' },
         { status: 400 }
       );
     }

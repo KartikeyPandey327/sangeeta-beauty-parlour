@@ -37,7 +37,7 @@ const STEPS = [
     icon: CalendarCheck,
     title: "3. Book & Track Your Assigned Time",
     description:
-      "Log in (or try the 1-Click Demo Login), choose your date and services, and send your request. The owner will assign your exact time slot according to their schedule!",
+      "Log in or create your customer account, choose your date and services, and send your request. The owner will assign your exact time slot according to their schedule!",
     tip: "Check 'My History' anytime to see when you took which service.",
   },
   {
