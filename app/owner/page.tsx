@@ -23,7 +23,9 @@ import {
   LogOut,
   History,
   XCircle,
+  Languages,
 } from "lucide-react";
+import { LANGUAGE_LABELS, Language, TRANSLATIONS } from "@/lib/i18n";
 import {
   Appointment,
   AppointmentStatus,
@@ -86,6 +88,7 @@ export default function OwnerDashboard() {
   const [showPin, setShowPin] = useState(false);
   const [pinError, setPinError] = useState("");
   const [darkMode, setDarkMode] = useState(false);
+  const [lang, setLang] = useState<Language>("en");
   const [toast, setToast] = useState<string>("");
 
   const [activeTab, setActiveTab] = useState<
@@ -153,10 +156,23 @@ export default function OwnerDashboard() {
       setDarkMode(true);
       document.documentElement.classList.add("dark");
     }
+    const savedLang = localStorage.getItem("sangeeta_lang") as Language | null;
+    if (savedLang && ["en", "hi", "hinglish"].includes(savedLang)) {
+      setLang(savedLang);
+    }
     if (localStorage.getItem("sangeeta_owner_auth") === "1") {
       setAuthenticated(true);
     }
   }, []);
+
+  const cycleLanguage = () => {
+    const order: Language[] = ["en", "hi", "hinglish"];
+    const next = order[(order.indexOf(lang) + 1) % order.length];
+    setLang(next);
+    localStorage.setItem("sangeeta_lang", next);
+  };
+
+  const t = TRANSLATIONS[lang];
 
   const toggleDarkMode = () => {
     setDarkMode((prev) => {
@@ -462,19 +478,28 @@ export default function OwnerDashboard() {
               className="inline-flex items-center gap-1.5 rounded-full border border-[#E8D5C4] dark:border-[#3A3032] px-3.5 py-1.5 text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/5 transition"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Customer Site
+              {t.customerSite}
             </Link>
             <div>
               <h1 className="font-serif-display text-lg sm:text-xl font-bold leading-tight">
-                {settings.name} — Owner
+                {settings.name} — {t.ownerTitle}
               </h1>
               <p className="text-[11px] text-[#7A6E6F] dark:text-[#A89B9C]">
-                Live synced with customers
+                {t.ownerLiveSynced}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2.5">
+            <button
+              onClick={cycleLanguage}
+              title="Switch Language: English / हिन्दी / Hinglish"
+              aria-label="Translate Language"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#1D1819] px-3 text-xs font-semibold text-[#7A5442] dark:text-[#DFAC92] hover:scale-105 transition"
+            >
+              <Languages className="h-3.5 w-3.5" />
+              <span>{LANGUAGE_LABELS[lang]}</span>
+            </button>
             <button
               onClick={toggleParlourOpen}
               className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold shadow-sm transition active:scale-95 ${
@@ -567,18 +592,18 @@ export default function OwnerDashboard() {
           {[
             {
               id: "orders",
-              label: `Active Orders (${activeOrders.length})`,
+              label: `${t.activeOrders} (${activeOrders.length})`,
               icon: Calendar,
             },
             {
               id: "history",
-              label: `Order History (${pastOrders.length})`,
+              label: `${t.orderHistory} (${pastOrders.length})`,
               icon: History,
             },
-            { id: "schedule", label: "Today's Schedule & Walk-Ins", icon: Clock },
-            { id: "customers", label: "Client Profiles", icon: Users },
-            { id: "services", label: "Services", icon: Sparkles },
-            { id: "reviews", label: `Reviews (${reviews.length})`, icon: MessageSquare },
+            { id: "schedule", label: t.todaySchedule, icon: Clock },
+            { id: "customers", label: t.clientProfiles, icon: Users },
+            { id: "services", label: t.servicesTab, icon: Sparkles },
+            { id: "reviews", label: `${t.reviewsTab} (${reviews.length})`, icon: MessageSquare },
           ].map((tab) => {
             const Icon = tab.icon;
             return (
@@ -679,7 +704,7 @@ export default function OwnerDashboard() {
                         className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 active:scale-95 transition"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />
-                        {apt.status === "Confirmed" ? "Update Time" : "Assign & Confirm"}
+                        {apt.status === "Confirmed" ? "Update Time" : t.assignAndConfirm}
                       </button>
 
                       {apt.status === "Confirmed" && (
@@ -693,7 +718,7 @@ export default function OwnerDashboard() {
                           }
                           className="rounded-full bg-[#231F20] dark:bg-[#EFE7DF] px-4 py-2 text-xs font-semibold text-white dark:text-[#141112] active:scale-95 transition"
                         >
-                          Mark Completed
+                          {t.markCompleted}
                         </button>
                       )}
 
@@ -707,7 +732,7 @@ export default function OwnerDashboard() {
                         }
                         className="rounded-full border border-rose-300 dark:border-rose-800 px-3.5 py-2 text-xs font-semibold text-rose-600 dark:text-rose-300 hover:bg-rose-500/10 active:scale-95 transition"
                       >
-                        Cancel
+                        {t.cancel}
                       </button>
                     </div>
                   </div>

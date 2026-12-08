@@ -25,7 +25,9 @@ import {
   Heart,
   Eye,
   EyeOff,
+  Languages,
 } from "lucide-react";
+import { LANGUAGE_LABELS, Language, TRANSLATIONS } from "@/lib/i18n";
 import TutorialModal from "./TutorialModal";
 import SnakeGame from "./SnakeGame";
 import TetrisGame from "./TetrisGame";
@@ -51,6 +53,7 @@ interface AppState {
 export default function CustomerPortal() {
   const [data, setData] = useState<AppState | null>(null);
   const [darkMode, setDarkMode] = useState(false);
+  const [lang, setLang] = useState<Language>("en");
   const [tutorialOpen, setTutorialOpen] = useState(false);
 
   // Auth state
@@ -131,6 +134,11 @@ export default function CustomerPortal() {
       document.documentElement.classList.add("dark");
     }
 
+    const savedLang = localStorage.getItem("sangeeta_lang") as Language | null;
+    if (savedLang && ["en", "hi", "hinglish"].includes(savedLang)) {
+      setLang(savedLang);
+    }
+
     const savedUser = localStorage.getItem("sangeeta_customer");
     if (savedUser) {
       try {
@@ -148,6 +156,15 @@ export default function CustomerPortal() {
       localStorage.setItem("sangeeta_tutorial_seen", "1");
     }
   }, []);
+
+  const cycleLanguage = () => {
+    const order: Language[] = ["en", "hi", "hinglish"];
+    const next = order[(order.indexOf(lang) + 1) % order.length];
+    setLang(next);
+    localStorage.setItem("sangeeta_lang", next);
+  };
+
+  const t = TRANSLATIONS[lang];
 
   const toggleDarkMode = () => {
     setDarkMode((prev) => {
@@ -418,11 +435,11 @@ export default function CustomerPortal() {
                       settings.isOpen ? "bg-emerald-500 animate-pulse" : "bg-rose-500"
                     }`}
                   />
-                  {settings.isOpen ? "OPEN NOW" : "CLOSED"}
+                  {settings.isOpen ? t.openNow : t.closed}
                 </span>
                 {settings.isOpen && (
                   <span className="hidden sm:inline text-[#7A6E6F] dark:text-[#A89B9C]">
-                    • {activeQueueCount} in queue (~{estimatedWaitMins} min wait)
+                    • {activeQueueCount} {t.inQueue} (~{estimatedWaitMins} {t.minWait})
                   </span>
                 )}
               </div>
@@ -432,24 +449,35 @@ export default function CustomerPortal() {
           {/* Nav Links */}
           <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-[#524849] dark:text-[#CFC4C0]">
             <a href="#services" className="hover:text-[#B57B5E] transition">
-              Services
+              {t.navServices}
             </a>
             <a href="#book" className="hover:text-[#B57B5E] transition">
-              Book
+              {t.navBook}
             </a>
             <a href="#history" className="hover:text-[#B57B5E] transition">
-              My History
+              {t.navHistory}
             </a>
             <a href="#arcade" className="hover:text-[#B57B5E] transition">
-              Arcade
+              {t.navArcade}
             </a>
             <a href="#reviews" className="hover:text-[#B57B5E] transition">
-              Reviews
+              {t.navReviews}
             </a>
           </nav>
 
           {/* Action Controls */}
           <div className="flex items-center gap-2">
+            {/* Translate Toggle */}
+            <button
+              onClick={cycleLanguage}
+              title="Switch Language: English / हिन्दी / Hinglish"
+              aria-label="Translate Language"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#E8D5C4] dark:border-[#3A3032] bg-white/70 dark:bg-[#1E1A1B] px-3 text-xs font-semibold text-[#7A5442] dark:text-[#DFAC92] hover:scale-105 transition"
+            >
+              <Languages className="h-3.5 w-3.5" />
+              <span>{LANGUAGE_LABELS[lang]}</span>
+            </button>
+
             {/* Tutorial Icon */}
             <button
               onClick={() => setTutorialOpen(true)}
@@ -494,7 +522,7 @@ export default function CustomerPortal() {
                 className="inline-flex items-center gap-1.5 rounded-full bg-[#231F20] dark:bg-[#C99A7E] px-4 py-2 text-xs font-semibold text-white dark:text-[#141112] hover:opacity-90 transition"
               >
                 <User className="h-3.5 w-3.5" />
-                Customer Login
+                {t.customerLogin}
               </button>
             )}
 
@@ -504,7 +532,7 @@ export default function CustomerPortal() {
               className="inline-flex items-center gap-1 rounded-full border border-[#C99A7E] px-3 py-1.5 text-xs font-semibold text-[#9B6348] dark:text-[#DFAC92] hover:bg-[#C99A7E]/10 transition"
             >
               <ShieldCheck className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Owner</span>
+              <span className="hidden sm:inline">{t.owner}</span>
             </Link>
           </div>
         </div>
@@ -520,16 +548,14 @@ export default function CustomerPortal() {
             </div>
 
             <h2 className="font-serif-display text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight leading-[1.1]">
-              Glow With Confidence at{" "}
+              {t.heroTitlePrefix}{" "}
               <span className="text-[#B57B5E] dark:text-[#DFAC92]">
                 Sangeeta Beauty Parlour
               </span>
             </h2>
 
             <p className="max-w-2xl text-base sm:text-lg text-[#5E5253] dark:text-[#C5B8B8] leading-relaxed">
-              Check live parlour availability, send your appointment request, receive a
-              personalized time slot directly from our team, track your beauty history,
-              and unwind with classic games while you wait.
+              {t.heroDesc}
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -538,20 +564,20 @@ export default function CustomerPortal() {
                 className="inline-flex items-center gap-2 rounded-full bg-[#C99A7E] px-6 py-3 text-sm font-semibold text-white shadow-md hover:opacity-90 transition"
               >
                 <Calendar className="h-4 w-4" />
-                Book Your Visit
+                {t.bookYourVisit}
               </a>
               <a
                 href="#services"
                 className="inline-flex items-center gap-2 rounded-full border border-[#D9C8BC] dark:border-[#3A3032] px-6 py-3 text-sm font-semibold hover:bg-black/5 dark:hover:bg-white/5 transition"
               >
-                Explore Services
+                {t.exploreServices}
               </a>
               <button
                 onClick={() => setTutorialOpen(true)}
                 className="inline-flex items-center gap-1.5 text-sm font-medium text-[#9B6348] dark:text-[#DFAC92] hover:underline px-2 py-2"
               >
                 <HelpCircle className="h-4 w-4" />
-                How it works
+                {t.howItWorks}
               </button>
             </div>
           </div>
@@ -561,7 +587,7 @@ export default function CustomerPortal() {
             <div className="rounded-3xl border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#1D1819] p-6 sm:p-7 shadow-xl space-y-5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold uppercase tracking-wider text-[#7A6E6F] dark:text-[#A89B9C]">
-                  Live Parlour Status
+                  {t.liveStatusTitle}
                 </span>
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${
@@ -575,22 +601,22 @@ export default function CustomerPortal() {
                       settings.isOpen ? "bg-emerald-500 animate-pulse" : "bg-rose-500"
                     }`}
                   />
-                  {settings.isOpen ? "WE ARE OPEN" : "CURRENTLY CLOSED"}
+                  {settings.isOpen ? t.weAreOpen : t.currentlyClosed}
                 </span>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="rounded-2xl bg-[#FAF7F2] dark:bg-[#141112] p-4">
                   <p className="text-xs text-[#7A6E6F] dark:text-[#A89B9C]">
-                    Today&apos;s Queue
+                    {t.todaysQueue}
                   </p>
                   <p className="mt-1 text-2xl font-bold">
-                    {settings.isOpen ? `${activeQueueCount} Visits` : "Paused"}
+                    {settings.isOpen ? `${activeQueueCount} ${t.visits}` : t.paused}
                   </p>
                 </div>
                 <div className="rounded-2xl bg-[#FAF7F2] dark:bg-[#141112] p-4">
                   <p className="text-xs text-[#7A6E6F] dark:text-[#A89B9C]">
-                    Est. Wait Time
+                    {t.estWaitTime}
                   </p>
                   <p className="mt-1 text-2xl font-bold">
                     {settings.isOpen ? `~${estimatedWaitMins}m` : "—"}
@@ -624,10 +650,10 @@ export default function CustomerPortal() {
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
           <div>
             <p className="text-xs font-semibold uppercase tracking-widest text-[#B57B5E] dark:text-[#DFAC92]">
-              Menu &amp; Live Availability
+              {t.menuSubtitle}
             </p>
             <h2 className="font-serif-display text-3xl sm:text-4xl font-bold mt-1">
-              Available Parlour Services
+              {t.availableServicesHeading}
             </h2>
           </div>
 
@@ -672,7 +698,7 @@ export default function CustomerPortal() {
                           : "bg-stone-500/15 text-stone-600 dark:text-stone-400"
                       }`}
                     >
-                      {srv.available ? "Available" : "Unavailable"}
+                      {srv.available ? t.available : t.unavailable}
                     </span>
                   </div>
 
@@ -703,10 +729,10 @@ export default function CustomerPortal() {
                     }`}
                   >
                     {!srv.available
-                      ? "Currently Unavailable"
+                      ? t.currentlyUnavailable
                       : isSelected
-                      ? "✓ Selected for Booking"
-                      : "+ Select for Booking"}
+                      ? t.selectedForBooking
+                      : t.selectForBooking}
                   </button>
                 </div>
               </div>
@@ -723,15 +749,13 @@ export default function CustomerPortal() {
         <div className="mx-auto grid max-w-7xl gap-8 px-4 py-14 sm:px-6 lg:grid-cols-12">
           <div className="lg:col-span-5 space-y-4">
             <p className="text-xs font-semibold uppercase tracking-widest text-[#B57B5E] dark:text-[#DFAC92]">
-              Appointment Request
+              {t.bookingSubtitle}
             </p>
             <h2 className="font-serif-display text-3xl font-bold">
-              Send Your Request to the Parlour
+              {t.bookingHeading}
             </h2>
             <p className="text-sm text-[#5E5253] dark:text-[#C5B8B8] leading-relaxed">
-              Choose your services and preferred date. Once submitted, Sangeeta Ji will
-              review your request and <strong>assign an exact time slot</strong>{" "}
-              according to the parlour&apos;s schedule.
+              {t.bookingDesc}
             </p>
 
             {!settings.isOpen && (
@@ -868,7 +892,7 @@ export default function CustomerPortal() {
                 className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#231F20] dark:bg-[#C99A7E] py-3.5 text-sm font-semibold text-white dark:text-[#141112] hover:opacity-90 disabled:opacity-50 transition"
               >
                 <Send className="h-4 w-4" />
-                {submittingBooking ? "Sending Request..." : "Send Appointment Request"}
+                {submittingBooking ? t.sendingRequest : t.sendRequestBtn}
               </button>
             </form>
           </div>
@@ -880,11 +904,11 @@ export default function CustomerPortal() {
         <div className="mb-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-widest text-[#B57B5E] dark:text-[#DFAC92]">
-              Personal Timeline
+              {t.historySubtitle}
             </p>
             <h2 className="font-serif-display text-3xl font-bold mt-1 flex items-center gap-2">
               <History className="h-7 w-7 text-[#C99A7E]" />
-              My Appointments &amp; Visit History
+              {t.historyHeading}
             </h2>
           </div>
         </div>
@@ -943,7 +967,7 @@ export default function CustomerPortal() {
                             : "text-[#6B5E5E] dark:text-[#CFC4C0]"
                         }`}
                       >
-                        Active &amp; Upcoming ({activeList.length})
+                        {t.activeUpcoming} ({activeList.length})
                       </button>
                       <button
                         onClick={() => setHistoryTab("past")}
@@ -953,7 +977,7 @@ export default function CustomerPortal() {
                             : "text-[#6B5E5E] dark:text-[#CFC4C0]"
                         }`}
                       >
-                        Past Visit History ({pastList.length})
+                        {t.pastVisitHistory} ({pastList.length})
                       </button>
                     </div>
 
@@ -1080,14 +1104,13 @@ export default function CustomerPortal() {
         <div className="mx-auto max-w-5xl px-4 py-14 sm:px-6 text-center">
           <div className="inline-flex items-center gap-2 rounded-full bg-[#EFE7DF] dark:bg-[#241E1F] px-3.5 py-1 text-xs font-semibold text-[#9B6348] dark:text-[#DFAC92] mb-3">
             <Gamepad2 className="h-4 w-4" />
-            Waiting-Room Arcade
+            {t.arcadeBadge}
           </div>
           <h2 className="font-serif-display text-3xl font-bold mb-2">
-            Pass Time While You Wait
+            {t.arcadeHeading}
           </h2>
           <p className="text-sm text-[#6B5E5E] dark:text-[#B8ACAC] max-w-xl mx-auto mb-6">
-            Enjoy classic Snake or Tetris right here while waiting for your turn—purely
-            for fun and relaxation!
+            {t.arcadeDesc}
           </p>
 
           <div className="inline-flex rounded-full border border-[#E8D5C4] dark:border-[#3A3032] bg-white dark:bg-[#1D1819] p-1 mb-8">
@@ -1174,10 +1197,10 @@ export default function CustomerPortal() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-widest text-[#B57B5E] dark:text-[#DFAC92]">
-                  Visible to Everyone
+                  {t.reviewsSubtitle}
                 </p>
                 <h2 className="font-serif-display text-3xl font-bold mt-1">
-                  Customer Reviews ({reviews.length})
+                  {t.reviewsHeading} ({reviews.length})
                 </h2>
               </div>
               <div className="flex items-center gap-1.5 rounded-2xl bg-amber-500/15 px-3.5 py-2 text-amber-700 dark:text-amber-300 font-bold">
@@ -1237,7 +1260,7 @@ export default function CustomerPortal() {
               <div className="flex items-center gap-2">
                 <Heart className="h-5 w-5 text-[#C99A7E]" />
                 <h3 className="font-serif-display text-2xl font-bold">
-                  Share Your Experience
+                  {t.shareExperience}
                 </h3>
               </div>
               <p className="text-xs text-[#6B5E5E] dark:text-[#B8ACAC]">
@@ -1306,7 +1329,7 @@ export default function CustomerPortal() {
                 type="submit"
                 className="w-full rounded-full bg-[#C99A7E] py-3 text-sm font-semibold text-white hover:opacity-90 transition"
               >
-                {currentUser ? "Publish Public Review" : "Log In to Post Review"}
+                {currentUser ? t.publishReview : t.loginToReview}
               </button>
             </form>
           </div>
@@ -1332,7 +1355,7 @@ export default function CustomerPortal() {
               className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 transition"
             >
               <MessageCircle className="h-4 w-4" />
-              Chat on WhatsApp
+              {t.chatWhatsApp}
             </a>
             <Link href="/owner" className="font-semibold hover:underline">
               Owner Portal →
